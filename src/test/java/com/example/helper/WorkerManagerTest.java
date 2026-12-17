@@ -27,11 +27,11 @@ class WorkerManagerTest {
 	void addsRemovesAndChangesWorkerModes() {
 		WorkerManager manager = new WorkerManager(tempDirectory.resolve("helper.json"));
 
-		assertTrue(manager.addWorker("test-worker"));
-		assertTrue(manager.setMode("test-worker", WorkerMode.GATHER));
-		assertEquals(WorkerMode.GATHER, manager.modeOf("TEST-WORKER"));
-		assertTrue(manager.removeWorker("test-worker"));
-		assertFalse(manager.removeWorker("test-worker"));
+		assertTrue(manager.addWorker("test_worker"));
+		assertTrue(manager.setMode("test_worker", WorkerMode.GATHER));
+		assertEquals(WorkerMode.GATHER, manager.modeOf("TEST_WORKER"));
+		assertTrue(manager.removeWorker("test_worker"));
+		assertFalse(manager.removeWorker("test_worker"));
 	}
 
 	@Test

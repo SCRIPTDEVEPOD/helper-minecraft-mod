@@ -1,15 +1,24 @@
 package com.example.helper.client;
 
+import com.example.helper.network.HelperActionPayload;
+import com.google.gson.Gson;
+import com.google.gson.JsonParseException;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
 public final class HelperScreen extends Screen {
+	private static final Gson GSON = new Gson();
+	private static final Map<String, WorkerState> serverWorkers = new LinkedHashMap<>();
+	private static HelperScreen openScreen;
+	private static String serverMessage = "Connecting to HELPER server...";
+
 	private static final int PANEL = 0xF014161F;
 	private static final int PANEL_DARK = 0xF0080A10;
 	private static final int BORDER = 0xFF303746;
@@ -17,7 +26,8 @@ public final class HelperScreen extends Screen {
 	private static final int MUTED = 0xFF9CA6B8;
 	private static final int ACCENT = 0xFF7C5CFF;
 
-	private final Map<String, Mode> selected = new java.util.LinkedHashMap<>();
+	private final Map<String, Mode> selected = new LinkedHashMap<>();
+	private final Map<String, Boolean> online = new LinkedHashMap<>();
 
 	private enum Mode {
 		IDLE("Idle"),
@@ -37,6 +47,46 @@ public final class HelperScreen extends Screen {
 		super(Component.literal("HELPER"));
 		selected.put("godzillaz", Mode.IDLE);
 		selected.put("rg", Mode.IDLE);
+		if (!ClientPlayNetworking.canSend(HelperActionPayload.TYPE)) {
+			serverMessage = "Install HELPER on this server to control workers.";
+		} else {
+			serverMessage = "Loading worker status...";
+		}
+		openScreen = this;
+		applyServerState();
+	}
+
+	public static void updateServerState(String workersJson, String message) {
+		try {
+			WorkerState[] received = GSON.fromJson(workersJson, WorkerState[].class);
+			serverWorkers.clear();
+			if (received != null) {
+				for (WorkerState worker : received) {
+					if (worker != null && worker.name != null && worker.mode != null) {
+						serverWorkers.put(worker.name.toLowerCase(Locale.ROOT), worker);
+					}
+				}
+			}
+			serverMessage = message;
+			if (openScreen != null) {
+				openScreen.applyServerState();
+				openScreen.rebuildWidgets();
+			}
+		} catch (JsonParseException exception) {
+			serverMessage = "Could not read HELPER server status.";
+		}
+	}
+
+	private void applyServerState() {
+		for (Map.Entry<String, WorkerState> entry : serverWorkers.entrySet()) {
+			try {
+				selected.put(entry.getKey(), Mode.valueOf(entry.getValue().mode));
+				online.put(entry.getKey(), entry.getValue().online);
+			} catch (IllegalArgumentException ignored) {
+				selected.put(entry.getKey(), Mode.IDLE);
+				online.put(entry.getKey(), false);
+			}
+		}
 	}
 
 	@Override
@@ -44,7 +94,7 @@ public final class HelperScreen extends Screen {
 		clearWidgets();
 		int panelWidth = Math.min(520, width - 40);
 		int panelX = (width - panelWidth) / 2;
-		int panelTop = Math.max(28, (height - 330) / 2);
+		int panelTop = Math.max(18, (height - 374) / 2);
 
 		int closeWidth = 86;
 		addRenderableWidget(Button.builder(Component.literal("Close"), button -> onClose())
@@ -64,6 +114,9 @@ public final class HelperScreen extends Screen {
 			.build());
 		addRenderableWidget(Button.builder(Component.literal("Set Both Guard"), button -> setBoth(Mode.GUARD))
 			.bounds(panelX + 16 + cardWidth + cardGap, panelTop + 318, cardWidth, 24)
+			.build());
+		addRenderableWidget(Button.builder(Component.literal("Refresh"), button -> requestStatus())
+			.bounds(panelX + 16, panelTop + 346, panelWidth - 32, 22)
 			.build());
 	}
 
@@ -92,10 +145,11 @@ public final class HelperScreen extends Screen {
 	}
 
 	private void setMode(String worker, Mode mode) {
-		selected.put(worker, mode);
-		sendCommand("helper mode " + worker + " " + mode.name().toLowerCase(Locale.ROOT));
-		clearWidgets();
-		init();
+		if (!sendAction(new HelperActionPayload("set_mode", worker, mode.name()))) {
+			serverMessage = "This server does not have HELPER installed.";
+		} else {
+			serverMessage = "Sending " + mode.label.toLowerCase(Locale.ROOT) + " to " + worker + "...";
+		}
 	}
 
 	private void setBoth(Mode mode) {
@@ -103,9 +157,17 @@ public final class HelperScreen extends Screen {
 		setMode("rg", mode);
 	}
 
-	private void sendCommand(String command) {
-		if (minecraft != null && minecraft.player != null) {
-			minecraft.player.connection.sendCommand(command);
+	private boolean sendAction(HelperActionPayload payload) {
+		if (minecraft != null && minecraft.player != null && ClientPlayNetworking.canSend(payload.type())) {
+			ClientPlayNetworking.send(payload);
+			return true;
+		}
+		return false;
+	}
+
+	private void requestStatus() {
+		if (!sendAction(new HelperActionPayload("status", "", ""))) {
+			serverMessage = "Install HELPER on this server to control workers.";
 		}
 	}
 
@@ -115,9 +177,9 @@ public final class HelperScreen extends Screen {
 
 		int panelWidth = Math.min(520, width - 40);
 		int panelX = (width - panelWidth) / 2;
-		int panelTop = Math.max(28, (height - 330) / 2);
+		int panelTop = Math.max(18, (height - 374) / 2);
 
-		graphics.fill(panelX, panelTop, panelX + panelWidth, panelTop + 354, PANEL);
+		graphics.fill(panelX, panelTop, panelX + panelWidth, panelTop + 374, PANEL);
 		graphics.fill(panelX, panelTop, panelX + panelWidth, panelTop + 3, ACCENT);
 
 		graphics.textRenderer().accept(
@@ -130,7 +192,7 @@ public final class HelperScreen extends Screen {
 			net.minecraft.client.gui.TextAlignment.LEFT,
 			panelX + 16,
 			panelTop + 40,
-			Component.literal("Worker automation"));
+			Component.literal(serverMessage));
 
 		int cardGap = 12;
 		int cardWidth = (panelWidth - 16 * 2 - cardGap) / 2;
@@ -155,11 +217,26 @@ public final class HelperScreen extends Screen {
 			net.minecraft.client.gui.TextAlignment.LEFT,
 			x + 12,
 			y + 32,
-			Component.literal(selected.get(worker).label));
+			Component.literal((online.getOrDefault(worker, false) ? "Online" : "Offline")
+				+ "  -  " + selected.get(worker).label));
 	}
 
 	@Override
 	public boolean isPauseScreen() {
 		return false;
+	}
+
+	@Override
+	public void removed() {
+		if (openScreen == this) {
+			openScreen = null;
+		}
+		super.removed();
+	}
+
+	private static final class WorkerState {
+		private String name;
+		private String mode;
+		private boolean online;
 	}
 }

@@ -42,11 +42,23 @@ public final class WorkerManager {
 	}
 
 	public boolean addWorker(String name) {
-		return workers.put(name.toLowerCase(Locale.ROOT), WorkerMode.IDLE) == null;
+		String key = name.toLowerCase(Locale.ROOT);
+		if (!key.matches("[a-z0-9_]{1,16}") || key.equals(HelperMod.OWNER.toLowerCase(Locale.ROOT))) {
+			return false;
+		}
+		if (workers.putIfAbsent(key, WorkerMode.IDLE) != null) {
+			return false;
+		}
+		save();
+		return true;
 	}
 
 	public boolean removeWorker(String name) {
-		return workers.remove(name.toLowerCase(Locale.ROOT)) != null;
+		boolean removed = workers.remove(name.toLowerCase(Locale.ROOT)) != null;
+		if (removed) {
+			save();
+		}
+		return removed;
 	}
 
 	public boolean setMode(String name, WorkerMode mode) {
@@ -65,6 +77,10 @@ public final class WorkerManager {
 
 	public Map<String, WorkerMode> snapshot() {
 		return Map.copyOf(workers);
+	}
+
+	public boolean isOnline(MinecraftServer server, String name) {
+		return findPlayer(server, name) != null;
 	}
 
 	public void tick(MinecraftServer server) {

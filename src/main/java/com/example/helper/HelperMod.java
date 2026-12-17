@@ -1,128 +1,82 @@
 package com.example.helper;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
-import com.mojang.brigadier.context.CommandContext;
+import com.example.helper.network.HelperActionPayload;
+import com.example.helper.network.HelperStatePayload;
+import com.google.gson.Gson;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.network.chat.Component;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
-
-import static net.minecraft.commands.Commands.argument;
-import static net.minecraft.commands.Commands.literal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 public final class HelperMod implements ModInitializer {
 	public static final String MOD_ID = "helper";
 	public static final String OWNER = "Autienova";
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+	private static final Gson GSON = new Gson();
 	private static WorkerManager workers;
 
 	@Override
 	public void onInitialize() {
 		workers = new WorkerManager(Path.of("config", "helper.json"));
 
-		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
-			dispatcher.register(literal("helper")
-				.executes(HelperMod::status)
-				.then(literal("status").executes(HelperMod::status))
-				.then(literal("add")
-					.then(argument("name", StringArgumentType.word())
-						.executes(context -> ownerAction(context, () -> {
-							String name = StringArgumentType.getString(context, "name");
-							if (workers.addWorker(name)) {
-								context.getSource().sendSuccess(() -> Component.literal("Added worker " + name), false);
-							} else {
-								context.getSource().sendSuccess(() -> Component.literal("Worker already exists: " + name), false);
-							}
-							return 1;
-						}))))
-				.then(literal("remove")
-					.then(argument("name", StringArgumentType.word())
-						.executes(context -> ownerAction(context, () -> {
-							String name = StringArgumentType.getString(context, "name");
-							if (workers.removeWorker(name)) {
-								context.getSource().sendSuccess(() -> Component.literal("Removed worker " + name), false);
-							} else {
-								context.getSource().sendSuccess(() -> Component.literal("Unknown worker: " + name), false);
-							}
-							return 1;
-						}))))
-				.then(literal("mode")
-					.then(workerArgument("name")
-						.then(modeArgument("mode")))));
-		});
+		PayloadTypeRegistry.serverboundPlay().register(HelperActionPayload.TYPE, HelperActionPayload.CODEC);
+		PayloadTypeRegistry.clientboundPlay().register(HelperStatePayload.TYPE, HelperStatePayload.CODEC);
+		ServerPlayNetworking.registerGlobalReceiver(HelperActionPayload.TYPE, HelperMod::handleAction);
 
 		ServerTickEvents.END_SERVER_TICK.register(server -> workers.tick(server));
 		LOGGER.info("HELPER initialized. Owner: {}, workers: {}", OWNER, workers.workerNames());
 	}
 
-	private static com.mojang.brigadier.builder.ArgumentBuilder<CommandSourceStack, ?> workerArgument(String name) {
-		return argument(name, StringArgumentType.word())
-			.suggests((context, builder) -> {
-				for (String worker : workers.workerNames()) {
-					if (worker.toLowerCase(java.util.Locale.ROOT).startsWith(builder.getRemainingLowerCase())) {
-						builder.suggest(worker);
+	private static void handleAction(HelperActionPayload payload, ServerPlayNetworking.Context context) {
+		context.server().execute(() -> {
+			ServerPlayer player = context.player();
+			if (!OWNER.equalsIgnoreCase(player.getGameProfile().name())) {
+				sendState(context.server(), player, "Only " + OWNER + " can control HELPER.");
+				return;
+			}
+
+			String message;
+			try {
+				switch (payload.action()) {
+					case "status" -> message = "Worker status refreshed.";
+					case "set_mode" -> {
+						WorkerMode mode = WorkerMode.valueOf(payload.mode().toUpperCase(Locale.ROOT));
+						if (!workers.setMode(payload.worker(), mode)) {
+							message = "Unknown worker: " + payload.worker();
+						} else {
+							message = payload.worker() + " set to " + mode.name().toLowerCase(Locale.ROOT) + ".";
+						}
 					}
+					default -> message = "Unknown HELPER menu action.";
 				}
-				return builder.buildFuture();
-			});
+			} catch (IllegalArgumentException exception) {
+				message = "Invalid worker mode.";
+			}
+			sendState(context.server(), player, message);
+		});
 	}
 
-	private static com.mojang.brigadier.builder.ArgumentBuilder<CommandSourceStack, ?> modeArgument(String name) {
-		return argument(name, StringArgumentType.word())
-			.suggests((context, builder) -> {
-				for (WorkerMode mode : WorkerMode.values()) {
-					if (mode.name().toLowerCase(java.util.Locale.ROOT).startsWith(builder.getRemainingLowerCase())) {
-						builder.suggest(mode.name().toLowerCase(java.util.Locale.ROOT));
-					}
-				}
-				return builder.buildFuture();
-			})
-			.executes(context -> ownerAction(context, () -> {
-				String worker = StringArgumentType.getString(context, "name");
-				String modeName = StringArgumentType.getString(context, "mode");
-				try {
-					WorkerMode mode = WorkerMode.valueOf(modeName.toUpperCase(java.util.Locale.ROOT));
-					if (!workers.setMode(worker, mode)) {
-						context.getSource().sendSuccess(() -> Component.literal("Unknown worker: " + worker), false);
-						return 0;
-					}
-					context.getSource().sendSuccess(() -> Component.literal(
-						"Worker " + worker + " mode set to " + mode.name()), false);
-					return 1;
-				} catch (IllegalArgumentException exception) {
-					context.getSource().sendSuccess(() -> Component.literal(
-						"Invalid mode. Use idle, follow, gather, mine, patrol, or guard"), false);
-					return 0;
-				}
-			}));
-	}
-
-	private static int status(CommandContext<CommandSourceStack> context) {
-		StringBuilder body = new StringBuilder("HELPER workers:");
-		for (var entry : workers.snapshot().entrySet()) {
-			body.append(" ").append(entry.getKey()).append("=").append(entry.getValue().name().toLowerCase(java.util.Locale.ROOT));
+	private static void sendState(MinecraftServer server, ServerPlayer player, String message) {
+		List<WorkerStatus> status = new ArrayList<>();
+		for (Map.Entry<String, WorkerMode> worker : workers.snapshot().entrySet()) {
+			status.add(new WorkerStatus(
+				worker.getKey(),
+				worker.getValue().name(),
+				workers.isOnline(server, worker.getKey())));
 		}
-		context.getSource().sendSuccess(() -> Component.literal(body.toString()), false);
-		return 1;
+		ServerPlayNetworking.send(player, new HelperStatePayload(GSON.toJson(status), message));
 	}
 
-	private static int ownerAction(CommandContext<CommandSourceStack> context, OwnerAction action) {
-		CommandSourceStack source = context.getSource();
-		ServerPlayer player = source.getPlayer();
-		if (player != null && !OWNER.equalsIgnoreCase(player.getGameProfile().name())) {
-			source.sendSuccess(() -> Component.literal("Only " + OWNER + " can use this command."), false);
-			return 0;
-		}
-		return action.run();
-	}
-
-	private interface OwnerAction {
-		int run();
+	public record WorkerStatus(String name, String mode, boolean online) {
 	}
 }
