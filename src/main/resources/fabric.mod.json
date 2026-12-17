@@ -1,0 +1,31 @@
+{
+	"schemaVersion": 1,
+	"id": "helper",
+	"version": "${version}",
+	"name": "HELPER",
+	"description": "Advanced worker automation for the owner and registered worker accounts.",
+	"authors": [
+		"Autienova"
+	],
+	"contact": {
+		"homepage": "https://fabricmc.net/",
+		"sources": "https://github.com/FabricMC/fabric-example-mod"
+	},
+	"license": "CC0-1.0",
+	"icon": "assets/helper/icon.png",
+	"environment": "server",
+	"entrypoints": {
+		"main": [
+			"com.example.helper.HelperMod"
+		],
+		"client": [
+			"com.example.helper.client.HelperModClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}
