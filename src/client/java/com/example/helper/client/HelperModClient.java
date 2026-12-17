@@ -10,47 +10,22 @@ import org.lwjgl.glfw.GLFW;
 
 public final class HelperModClient implements ClientModInitializer {
 	private static KeyMapping status;
-	private static KeyMapping idle;
-	private static KeyMapping follow;
-	private static KeyMapping gather;
-	private static KeyMapping mine;
-	private static KeyMapping patrol;
-	private static KeyMapping guard;
+	private static KeyMapping menu;
 
 	@Override
 	public void onInitializeClient() {
 		KeyMapping.Category category = KeyMapping.Category.register(
 			Identifier.fromNamespaceAndPath("helper", "controls"));
 
-		status = register("status", GLFW.GLFW_KEY_H, category);
-		idle = register("idle", GLFW.GLFW_KEY_J, category);
-		follow = register("follow", GLFW.GLFW_KEY_K, category);
-		gather = register("gather", GLFW.GLFW_KEY_L, category);
-		mine = register("mine", GLFW.GLFW_KEY_M, category);
-		patrol = register("patrol", GLFW.GLFW_KEY_P, category);
-		guard = register("guard", GLFW.GLFW_KEY_G, category);
+		menu = register("menu", GLFW.GLFW_KEY_H, category);
+		status = register("status", GLFW.GLFW_KEY_UNKNOWN, category);
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (status.consumeClick()) {
 				send(client, "/helper status");
 			}
-			while (idle.consumeClick()) {
-				setBothWorkers(client, "idle");
-			}
-			while (follow.consumeClick()) {
-				setBothWorkers(client, "follow");
-			}
-			while (gather.consumeClick()) {
-				setBothWorkers(client, "gather");
-			}
-			while (mine.consumeClick()) {
-				setBothWorkers(client, "mine");
-			}
-			while (patrol.consumeClick()) {
-				setBothWorkers(client, "patrol");
-			}
-			while (guard.consumeClick()) {
-				setBothWorkers(client, "guard");
+			while (menu.consumeClick()) {
+				client.setScreenAndShow(new HelperScreen());
 			}
 		});
 	}

@@ -1,10 +1,5 @@
 {
 	"key.category.helper.controls": "HELPER",
-	"key.helper.status": "Show Worker Status",
-	"key.helper.idle": "Set Both Workers Idle",
-	"key.helper.follow": "Set Both Workers to Follow",
-	"key.helper.gather": "Set Both Workers to Gather",
-	"key.helper.mine": "Set Both Workers to Mine",
-	"key.helper.patrol": "Set Both Workers to Patrol",
-	"key.helper.guard": "Set Both Workers to Guard"
+	"key.helper.menu": "Open HELPER Menu",
+	"key.helper.status": "Show Worker Status"
 }

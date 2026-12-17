@@ -45,17 +45,9 @@ All mutation commands require the in-game username `Autienova`.
 
 ## Controls
 
-The HELPER category appears in Minecraft **Options > Controls**:
+Press `H` to open the dark HELPER menu. It appears under **Options > Controls** as the HELPER key category.
 
-- `H`: show status
-- `J`: set both workers idle
-- `K`: set both workers to follow
-- `L`: set both workers to gather
-- `M`: set both workers to mine
-- `P`: set both workers to patrol
-- `G`: set both workers to guard
-
-These defaults can be changed in Minecraft's Controls screen.
+The menu provides worker cards for `godzillaz` and `rg`, individual mode buttons, close, set-both-idle, and set-both-guard actions. The menu sends server-authorized HELPER actions, so it works on integrated worlds and dedicated servers. Only `Autienova` can change modes.
 
 Mode behavior:
 
